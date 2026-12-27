@@ -16,7 +16,7 @@ export default function Layout() {
             headerShadowVisible: false,
             contentStyle: { backgroundColor: colors.background },
           }}>
-          <Stack.Screen name="index" options={{ title: 'Poker Luck Tracker' }} />
+          <Stack.Screen name="index" options={{ title: 'True Line Poker' }} />
           <Stack.Screen name="add" options={{ title: 'Add a hand' }} />
           <Stack.Screen name="history" options={{ title: 'Hand history' }} />
           <Stack.Screen name="stats" options={{ title: 'Stats' }} />

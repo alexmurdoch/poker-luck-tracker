@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Poker Luck Tracker",
+    "name": "True Line Poker",
     "slug": "poker-luck-tracker",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -25,7 +25,7 @@
     "plugins": [
       "expo-router"
     ],
-    "scheme": "pokerlucktracker",
+    "scheme": "truelinepoker",
     "backgroundColor": "#0f1613"
   }
 }
