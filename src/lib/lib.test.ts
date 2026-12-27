@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mergeById, readBackup, toBackup } from './backup.ts';
+import { handsToCsv, sessionsToCsv } from './csv.ts';
+import { dateOrder, formatDateInput, parseDateInput } from './dates.ts';
+import { handsToOhh } from './ohh.ts';
 import { evaluate, oddsSteps, RANKS, type Card } from './poker.ts';
+import { summarizeSessions, type SessionRecord } from './sessions.ts';
 import { luckOdds, normalCdf, normalQuantile, summarize, type HandRecord } from './stats.ts';
 
 const parse = (s: string): Card[] =>
@@ -144,6 +149,136 @@ test('luck odds agree with the normal curve over many uneven hands', () => {
   const o = luckOdds(hands)!;
   near(o.worse + o.same + o.better, 1, 1e-9);
   near(o.worse + o.same / 2, normalCdf(luck / deviation), 0.01);
+});
+
+test('CSV export has one full row per hand', () => {
+  const lines = handsToCsv([
+    {
+      id: 'x1', playedAt: new Date(2026, 0, 5, 9, 3, 7).getTime(), hero: parse('As Kd') as [Card, Card],
+      opponents: [parse('Qh Qc'), parse('Ts 9s')] as [Card, Card][], board: parse('2s 7h Jd'),
+      bigBlind: 2, pot: 300, invested: 100, equity: 0.25, variance: 0.18, share: 1,
+    },
+    { ...allIn(0.5, 1 / 3, 90), id: 'x2' },
+  ]).split('\r\n');
+  assert.equal(lines.length, 4); // header, two hands, trailing newline
+  assert.equal(lines[1], '2026-01-05,09:03:07,As Kd,Qh Qc | Ts 9s,2s 7h Jd,Won,150,50,100,-12.5,112.5,25,100,x1');
+  assert.match(lines[2], /,Chopped,90,45,-15,0,-15,50,33\.3333,x2$/);
+  assert.equal(new Set(lines.slice(0, 3).map((l) => l.split(',').length)).size, 1);
+});
+
+test('OHH export balances for every street, table size and result', () => {
+  const deck = parse('As Ks Qd Qh 9c 8c Js Jd 5h 5d 3c 3d Ah Kh 7s 6s Tc Th');
+  const holes = Array.from({ length: 9 }, (_, i) => [deck[i * 2], deck[i * 2 + 1]] as [Card, Card]);
+  const board = parse('2s 7h Qc 8d 4c');
+  const hands: HandRecord[] = [];
+  for (const seen of [0, 3, 4, 5])
+    for (let n = 1; n <= 8; n++)
+      for (const share of [1, 0, 1 / 2, 1 / (n + 1)])
+        for (const [invested, extra] of [[50, 0], [50, 1.5], [0.4, 0], [0.75, 0.3], [33.33, 7.77], [50, -20]])
+          hands.push({
+            id: `h${hands.length}`, playedAt: 1.79e12, hero: holes[0], opponents: holes.slice(1, n + 1),
+            board: board.slice(0, seen), bigBlind: 1, invested, pot: Math.max(invested * 1.1, invested * (n + 1) + extra),
+            equity: 0.5, variance: 0.25, share,
+          });
+  const blocks = handsToOhh(hands).trimEnd().split('\n\n');
+  assert.equal(blocks.length, hands.length);
+  blocks.forEach((block, i) => {
+    const { ohh } = JSON.parse(block);
+    const h = hands[i];
+    const paid = new Map<number, number>();
+    let total = 0;
+    for (const r of ohh.rounds) {
+      r.actions.forEach((a: any, k: number) => {
+        assert.equal(a.action_number, k);
+        if (a.action === 'Bet') assert.notEqual(r.street, 'Preflop');
+        if (!a.amount) return;
+        assert.ok(a.amount > 0);
+        total += a.amount;
+        if (a.player_id !== undefined) paid.set(a.player_id, (paid.get(a.player_id) ?? 0) + a.amount);
+      });
+    }
+    near(total, ohh.pots[0].amount, 1e-6);
+    near(ohh.pots[0].amount, h.pot, 0.0051);
+    for (const p of ohh.players) near(paid.get(p.id)!, p.starting_stack, 1e-6);
+    near(paid.get(0)!, h.invested, 0.0051);
+    const wins = ohh.pots[0].player_wins;
+    near(wins.reduce((s: number, w: any) => s + w.win_amount, 0), ohh.pots[0].amount, 1e-6);
+    near(wins.find((w: any) => w.player_id === 0)?.win_amount ?? 0, h.share * h.pot, 0.011);
+    assert.deepEqual(ohh.rounds.flatMap((r: any) => r.cards).join(' '), '2s 7h Qc 8d 4c'.split(' ').slice(0, h.board.length).join(' '));
+    assert.equal(ohh.rounds.at(-1).street, 'Showdown');
+  });
+});
+
+test('a backup restores exactly, and bad files are refused', () => {
+  const full: HandRecord = {
+    id: 'a', playedAt: 1.79e12 + 123, hero: parse('As Kd') as [Card, Card],
+    opponents: [parse('Qh Qc'), parse('2c 2d')] as [Card, Card][], board: parse('Ts 9h 3c'),
+    bigBlind: 2, pot: 300.5, invested: 100, equity: 0.123456789012345, variance: 0.1, ways: [0, 0.1, 0.05, 0], share: 1 / 3,
+  };
+  const old: HandRecord = { ...full, id: 'b', playedAt: 1.78e12, board: [] };
+  delete old.ways;
+  const sessions: SessionRecord[] = [
+    { id: 's1', playedAt: 1.79e12, type: 'cash', buyIn: 200, cashOut: 350.5 },
+    { id: 's2', playedAt: 1.791e12, type: 'tourney', buyIn: 55, cashOut: 0 },
+  ];
+  const saved = { hands: [full, old], sessions };
+  assert.deepEqual(readBackup(toBackup(saved)), saved);
+  // The first version of the backup was a bare list of hands.
+  const list = JSON.stringify(JSON.parse(toBackup(saved)).hands);
+  assert.deepEqual(readBackup(list), { hands: [full, old], sessions: [] });
+  const goodSession = JSON.parse(toBackup(saved)).sessions[0];
+  for (const b of [{ type: 'other' }, { buyIn: -5 }, { cashOut: null }, { id: '' }])
+    assert.throws(() => readBackup(JSON.stringify({ hands: [], sessions: [{ ...goodSession, ...b }] })));
+
+  // Existing hands win, new ones slot in by date, and nothing is duplicated.
+  const merged = mergeById([full], [{ ...full, share: 0 }, old, old]);
+  assert.deepEqual(merged, [old, full]);
+
+  const good = JSON.parse(toBackup(saved)).hands[0];
+  const bad = [
+    { ...good, id: 5 }, { ...good, playedAt: 'soon' }, { ...good, hero: ['As'] }, { ...good, hero: ['As', 'As'] },
+    { ...good, hero: ['As', '1x'] }, { ...good, hero: ['As', 'Ks '] }, { ...good, opponents: [] }, { ...good, board: ['Ts'] },
+    { ...good, pot: -1 }, { ...good, pot: '300' }, { ...good, invested: 999 }, { ...good, equity: 2 }, { ...good, bigBlind: 0 },
+    { ...good, ways: ['x'] }, null, 7,
+  ];
+  for (const b of bad) assert.throws(() => readBackup(JSON.stringify([good, b])), JSON.stringify(b));
+  assert.throws(() => readBackup('{}'));
+  assert.throws(() => readBackup('not json'));
+});
+
+test('session summary', () => {
+  const s = (type: 'cash' | 'tourney', buyIn: number, cashOut: number): SessionRecord => ({ id: 'x', playedAt: new Date(2026, 0, 5, 9, 3, 7).getTime(), type, buyIn, cashOut });
+  const all = [s('cash', 100, 250), s('tourney', 50, 0), s('cash', 100, 100)];
+  const sum = summarizeSessions(all);
+  assert.deepEqual(sum.running, [0, 150, 100, 100]);
+  assert.deepEqual(sum.byType, { cash: 150, tourney: -50 });
+  assert.equal(sum.roi, 0.4);
+  near(sum.winRate, 1 / 3, 1e-12);
+  assert.equal(summarizeSessions([]).total, 0);
+  assert.equal(summarizeSessions([s('tourney', 0, 20)]).roi, null);
+  assert.equal(sessionsToCsv(all).split('\r\n')[2], '2026-01-05,09:03:07,Tourney,50,0,-50,x');
+});
+
+test('typed dates', () => {
+  const uk = dateOrder('22/11/2001');
+  const us = dateOrder('11/22/2001');
+  assert.deepEqual([uk, us, dateOrder('2001-11-22'), dateOrder('?')].map((o) => o.join('/')), [
+    'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY/MM/DD', 'DD/MM/YYYY',
+  ]);
+  const type = (keys: string) => [...keys].reduce((text, key) => formatDateInput(text + key, uk), '');
+  assert.equal(type('05122026'), '05/12/2026');
+  assert.equal(type('5/1/2026'), '05/01/2026');
+  assert.equal(type('051220269'), '05/12/2026');
+  assert.equal(formatDateInput('05/', uk), '05');
+
+  const now = new Date(2026, 11, 27, 9).getTime();
+  const noon = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+  assert.equal(parseDateInput('05/12/2026', uk, now), noon(2026, 12, 5));
+  assert.equal(parseDateInput('05/12/2026', us, now), noon(2026, 5, 12));
+  assert.equal(parseDateInput('29/02/2024', uk, now), noon(2024, 2, 29));
+  assert.equal(parseDateInput('27/12/2026', uk, now), now);
+  for (const bad of ['', '5', '05/12/20', '31/02/2026', '29/02/2026', '00/01/2026', '01/13/2026', '28/12/2026', '01/01/0026'])
+    assert.equal(parseDateInput(bad, uk, now), null, bad);
 });
 
 test('normal CDF', () => {

@@ -4,8 +4,8 @@ import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CardPicker, CardSlot } from '../components/cards';
 import { Button, Note, NumberField, Panel, Stat } from '../components/ui';
+import { newId, useData } from '../lib/data';
 import { amount, percent, signed } from '../lib/format';
-import { useHands } from '../lib/hands';
 import { calculateOdds, type Card, type Odds } from '../lib/poker';
 import { colors } from '../lib/theme';
 
@@ -19,7 +19,8 @@ const rowName = (row: number, rows: number) =>
   row === 0 ? 'Board' : row === 1 ? 'Your hand' : rows === 3 ? 'Opponent' : `Opponent ${row - 1}`;
 
 export default function AddHand() {
-  const { status, addHand } = useHands();
+  const { hands: saved } = useData();
+  const { status } = saved;
   const insets = useSafeAreaInsets();
   const [rows, setRows] = useState<Slots[]>([Array(5).fill(null), [null, null], [null, null]]);
   const [active, setActive] = useState<Position | null>({ row: 1, index: 0 });
@@ -82,8 +83,8 @@ export default function AddHand() {
     setSaveFailed(false);
     try {
       const now = Date.now();
-      await addHand({
-        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+      await saved.add({
+        id: newId(now),
         playedAt: now,
         hero: players[0] as [Card, Card],
         opponents: players.slice(1) as [Card, Card][],

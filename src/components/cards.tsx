@@ -8,11 +8,19 @@ export function CardFace({ card, small }: { card: Card | null; small?: boolean }
   return (
     <View style={[styles.card, small && styles.small, card === null && styles.empty]}>
       {card !== null && (
-        <Text
-          allowFontScaling={false}
-          style={[styles.cardText, small && { fontSize: 13 }, { color: suitColors[card & 3] }]}>
-          {cardLabel(card)}
-        </Text>
+        <>
+          <Text
+            allowFontScaling={false}
+            style={[styles.rank, small && styles.smallRank, { color: suitColors[card & 3] }]}>
+            {RANKS[card >> 2]}
+          </Text>
+          <Text
+            allowFontScaling={false}
+            style={[styles.suitMark, small && styles.smallSuitMark, { color: suitColors[card & 3] }]}>
+            {/* The extra character stops Android drawing the suit as an emoji. */}
+            {SUITS[card & 3] + '\uFE0E'}
+          </Text>
+        </>
       )}
     </View>
   );
@@ -122,16 +130,19 @@ export function CardPicker({
 
 const styles = StyleSheet.create({
   card: {
-    width: 44,
+    width: 48,
     height: 56,
     borderRadius: 7,
     backgroundColor: '#f7f8f5',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  small: { width: 29, height: 32, borderRadius: 5 },
+  small: { width: 38, height: 46, borderRadius: 6 },
   empty: { backgroundColor: colors.raised },
-  cardText: { fontSize: 19, fontWeight: '700' },
+  rank: { fontSize: 25, lineHeight: 30, fontWeight: '700' },
+  smallRank: { fontSize: 20, lineHeight: 24 },
+  suitMark: { position: 'absolute', top: 1, left: 4, fontSize: 17, lineHeight: 20 },
+  smallSuitMark: { top: 0, left: 3, fontSize: 14, lineHeight: 17 },
   slot: { padding: 2, borderRadius: 11, borderWidth: 2, borderColor: 'transparent' },
   picker: {
     padding: 12,

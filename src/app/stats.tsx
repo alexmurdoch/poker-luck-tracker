@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BellCurve, LuckLines } from '../components/charts';
-import { Note, Panel, Stat } from '../components/ui';
+import { BellCurve, RunningLines } from '../components/charts';
+import { Note, Panel, Stat, Tabs } from '../components/ui';
+import { useData } from '../lib/data';
 import { amount, percent, signed } from '../lib/format';
-import { useHands } from '../lib/hands';
+import { summarizeSessions } from '../lib/sessions';
 import { luckOdds, normalQuantile, summarize, type LuckOdds } from '../lib/stats';
 import { colors } from '../lib/theme';
 
@@ -27,30 +28,73 @@ function describeLuck(odds: LuckOdds, luck: number) {
 }
 
 export default function Stats() {
-  const { hands, status } = useHands();
   const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<'hands' | 'sessions'>('hands');
+
+  return (
+    <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 24 + insets.bottom }]}>
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'hands', label: 'Hands' },
+          { value: 'sessions', label: 'Sessions' },
+        ]}
+      />
+      {tab === 'hands' ? <HandStats /> : <SessionStats />}
+    </ScrollView>
+  );
+}
+
+function Empty({ what, status }: { what: string; status: 'loading' | 'ready' | 'error' }) {
+  return (
+    <Note>
+      {status === 'ready'
+        ? `Log a ${what} and your stats will show up here.`
+        : status === 'error'
+          ? `Your saved ${what}s could not be read. Restart the app to try again.`
+          : 'Loading…'}
+    </Note>
+  );
+}
+
+function SessionStats() {
+  const { items, status } = useData().sessions;
+  const s = useMemo(() => summarizeSessions(items), [items]);
+
+  if (!items.length) return <Empty what="session" status={status} />;
+
+  return (
+    <>
+      <Panel>
+        <View style={styles.wrap}>
+          <Stat label="Total profit" value={signed(s.total, 2)} />
+          <Stat label="Average per session" value={signed(s.average, 2)} />
+          <Stat label="Return on buy ins" value={s.roi === null ? '–' : `${signed(s.roi * 100)}%`} />
+          <Stat label="Winning sessions" value={percent(s.winRate, 0)} />
+          <Stat label="Cash game profit" value={signed(s.byType.cash, 2)} />
+          <Stat label="Tourney profit" value={signed(s.byType.tourney, 2)} />
+        </View>
+      </Panel>
+      <Panel title="Profit over time">
+        <RunningLines noun="session" series={[{ name: 'Profit', color: colors.expected, values: s.running }]} />
+      </Panel>
+    </>
+  );
+}
+
+function HandStats() {
+  const { items: hands, status } = useData().hands;
   const [showCurve, setShowCurve] = useState(true);
   const s = useMemo(() => summarize(hands), [hands]);
   const odds = useMemo(() => luckOdds(hands), [hands]);
 
-  if (!hands.length) {
-    return (
-      <View style={styles.page}>
-        <Note>
-          {status === 'ready'
-            ? 'Log a hand and your stats will show up here.'
-            : status === 'error'
-              ? 'Your saved hands could not be read. Restart the app to try again.'
-              : 'Loading…'}
-        </Note>
-      </View>
-    );
-  }
+  if (!hands.length) return <Empty what="hand" status={status} />;
 
   const luck = odds && describeLuck(odds, s.luck);
 
   return (
-    <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 24 + insets.bottom }]}>
+    <>
       <Panel>
         <View style={styles.wrap}>
           <Stat label="Average all-in EV" value={`${signed(s.averageExpected)} bb`} />
@@ -61,7 +105,14 @@ export default function Stats() {
       </Panel>
 
       <Panel title="Expected and actual winnings">
-        <LuckLines expected={s.expected} actual={s.actual} />
+        <RunningLines
+          noun="hand"
+          unit=" bb"
+          series={[
+            { name: 'Expected', color: colors.expected, values: s.expected },
+            { name: 'Actual', color: colors.actual, values: s.actual },
+          ]}
+        />
       </Panel>
 
       <Panel
@@ -90,7 +141,7 @@ export default function Stats() {
             <Note>Every hand so far was already decided when the chips went in, so luck hasn’t played a part.</Note>
           ))}
       </Panel>
-    </ScrollView>
+    </>
   );
 }
 

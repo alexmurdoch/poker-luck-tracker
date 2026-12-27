@@ -79,6 +79,58 @@ export function NumberField({
   );
 }
 
+export function DateField({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        style={styles.input}
+        value={value}
+        onChangeText={onChange}
+        keyboardType="number-pad"
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+      />
+    </View>
+  );
+}
+
+export function Tabs<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View accessibilityRole="tablist" style={styles.tabs}>
+      {options.map((o) => (
+        <Pressable
+          key={o.value}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: o.value === value }}
+          onPress={() => onChange(o.value)}
+          style={[styles.tab, o.value === value && { backgroundColor: colors.raised }]}>
+          <Text style={[styles.tabText, o.value === value && { color: colors.text }]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.stat}>
@@ -119,6 +171,9 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 17,
   },
+  tabs: { flexDirection: 'row', padding: 4, borderRadius: 12, backgroundColor: colors.surface },
+  tab: { flex: 1, minHeight: 44, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  tabText: { color: colors.muted, fontSize: 15, fontWeight: '600' },
   stat: { flexBasis: '45%', flexGrow: 1, gap: 2 },
   statValue: { color: colors.text, fontSize: 21, fontWeight: '600' },
   note: { color: colors.muted, fontSize: 14, lineHeight: 20 },

@@ -2,14 +2,19 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CardFace } from '../components/cards';
-import { Button, Note } from '../components/ui';
+import { DataTools } from '../components/DataTools';
+import { DeleteButton } from '../components/DeleteButton';
+import { Note } from '../components/ui';
+import { useData } from '../lib/data';
 import { amount, percent, signed } from '../lib/format';
-import { useHands } from '../lib/hands';
 import type { Card } from '../lib/poker';
 import { actualBb, expectedBb, potBb, type HandRecord } from '../lib/stats';
 import { colors } from '../lib/theme';
 
 const outcome = (share: number) => (share === 1 ? 'Won' : share === 0 ? 'Lost' : 'Chopped');
+
+/** Highest card first, so TJ reads as JT. Boards stay in the order they were dealt. */
+const highFirst = (cards: Card[]) => [...cards].sort((a, b) => b - a);
 
 const Cards = ({ cards }: { cards: Card[] }) => (
   <View style={styles.cards}>
@@ -20,21 +25,16 @@ const Cards = ({ cards }: { cards: Card[] }) => (
 );
 
 function Row({ hand, open, onToggle }: { hand: HandRecord; open: boolean; onToggle: () => void }) {
-  const { removeHand } = useHands();
-  const [confirming, setConfirming] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { hands } = useData();
 
   return (
     <View style={styles.row}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => {
-          setConfirming(false);
-          onToggle();
-        }}
+        onPress={onToggle}
         style={styles.summary}>
-        <Cards cards={hand.hero} />
+        <Cards cards={highFirst(hand.hero)} />
         <View style={{ flex: 1 }}>
           <Text style={styles.outcome}>{outcome(hand.share)}</Text>
           <Text style={styles.detail}>{new Date(hand.playedAt).toLocaleDateString()}</Text>
@@ -49,7 +49,7 @@ function Row({ hand, open, onToggle }: { hand: HandRecord; open: boolean; onTogg
           <View style={styles.group}>
             <Text style={styles.detail}>Against</Text>
             {hand.opponents.map((o) => (
-              <Cards key={o[0]} cards={o} />
+              <Cards key={o[0]} cards={highFirst(o)} />
             ))}
           </View>
           <View style={styles.group}>
@@ -57,21 +57,7 @@ function Row({ hand, open, onToggle }: { hand: HandRecord; open: boolean; onTogg
             {hand.board.length ? <Cards cards={hand.board} /> : <Text style={styles.detail}>Preflop all-in</Text>}
           </View>
           <Note>{`Expected ${signed(expectedBb(hand))} bb, got ${signed(actualBb(hand))} bb.`}</Note>
-          <View style={styles.group}>
-            {confirming ? (
-              <>
-                <Button label="Keep" onPress={() => setConfirming(false)} />
-                <Button
-                  kind="danger"
-                  label="Delete for good"
-                  onPress={() => removeHand(hand.id).catch(() => setFailed(true))}
-                />
-              </>
-            ) : (
-              <Button kind="danger" label="Delete hand" onPress={() => setConfirming(true)} />
-            )}
-          </View>
-          {failed && <Note error>That hand wasn’t deleted. Try again.</Note>}
+          <DeleteButton what="hand" onDelete={() => hands.remove(hand.id)} />
         </View>
       )}
     </View>
@@ -79,7 +65,7 @@ function Row({ hand, open, onToggle }: { hand: HandRecord; open: boolean; onTogg
 }
 
 export default function History() {
-  const { hands, status } = useHands();
+  const { items: hands, status } = useData().hands;
   const insets = useSafeAreaInsets();
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -89,6 +75,7 @@ export default function History() {
       keyExtractor={(h) => h.id}
       extraData={openId}
       contentContainerStyle={[styles.page, { paddingBottom: 24 + insets.bottom }]}
+      ListHeaderComponent={<DataTools kind="hands" />}
       ListEmptyComponent={
         <Note>
           {status === 'ready'

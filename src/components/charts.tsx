@@ -30,14 +30,17 @@ function niceTicks(min: number, max: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
-/** Running totals in bb. Drag across the chart to read any hand. */
-export function LuckLines({ expected, actual }: { expected: number[]; actual: number[] }) {
+export type Series = { name: string; color: string; values: number[] };
+
+/** Running totals. Drag across the chart to read any point. */
+export function RunningLines({ series, unit = '', noun }: { series: Series[]; unit?: string; noun: string }) {
   const { width, onLayout } = useWidth();
   const [touched, setTouched] = useState<number | null>(null);
-  const last = expected.length - 1;
+  const last = series[0].values.length - 1;
   const index = touched === null ? last : Math.min(touched, last);
+  const limits = series.flatMap((s) => ends(s.values));
 
-  const ticks = niceTicks(Math.min(...ends(expected), ...ends(actual)), Math.max(...ends(expected), ...ends(actual)));
+  const ticks = niceTicks(Math.min(...limits), Math.max(...limits));
   const low = ticks[0];
   const high = ticks[ticks.length - 1];
   const labels = ticks.map((t) => amount(t));
@@ -53,26 +56,21 @@ export function LuckLines({ expected, actual }: { expected: number[]; actual: nu
     setTouched(Math.max(0, Math.min(last, i)));
   };
 
-  const series = [
-    { name: 'Expected', color: colors.expected, values: expected },
-    { name: 'Actual', color: colors.actual, values: actual },
-  ];
-
   return (
     <View style={{ gap: 8 }}>
       <View style={styles.legend}>
         {series.map((s) => (
           <View key={s.name} style={styles.legendItem}>
             <View style={[styles.lineKey, { backgroundColor: s.color }]} />
-            <Text style={styles.legendValue}>{signed(s.values[index])} bb</Text>
+            <Text style={styles.legendValue}>{signed(s.values[index])}{unit}</Text>
             <Text style={styles.legendName}>{s.name}</Text>
           </View>
         ))}
-        <Text style={styles.legendName}>{index === 0 ? 'Start' : `Hand ${index}`}</Text>
+        <Text style={styles.legendName}>{index === 0 ? 'Start' : `${noun[0].toUpperCase()}${noun.slice(1)} ${index}`}</Text>
       </View>
       <View
         accessible
-        accessibilityLabel={`Line graph over ${last} hands. Expected ${signed(expected[last])} big blinds, actual ${signed(actual[last])} big blinds.`}
+        accessibilityLabel={`Line graph over ${last} ${noun}s. ${series.map((s) => `${s.name} ${signed(s.values[last])}${unit}`).join(', ')}.`}
         onLayout={onLayout}
         style={{ height: HEIGHT }}
         onStartShouldSetResponder={() => true}
@@ -94,7 +92,7 @@ export function LuckLines({ expected, actual }: { expected: number[]; actual: nu
               ))}
               <SvgText x={left} y={HEIGHT - 4} fill={colors.muted} fontSize={12}>0</SvgText>
               <SvgText x={width - 10} y={HEIGHT - 4} fill={colors.muted} fontSize={12} textAnchor="end">
-                {`${last} ${last === 1 ? 'hand' : 'hands'}`}
+                {`${last} ${last === 1 ? noun : noun + 's'}`}
               </SvgText>
               {touched !== null && (
                 <Line x1={x(index)} x2={x(index)} y1={TOP} y2={HEIGHT - BOTTOM} stroke={colors.muted} strokeWidth={1} />
